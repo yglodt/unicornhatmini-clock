@@ -109,8 +109,23 @@ FADE_STEPS = 10
 FADE_STEP_DELAY = 0.03  # 10 x 0.03 s = 0.3 s out, then 0.3 s in
 fade = 1.0
 
+WIDTH, HEIGHT = 17, 7
+
+# Full-hour animation: a soft diagonal rainbow band sweeps across the dark
+# panel between the fade-out and fade-in (~1.2 s). Skipped at night.
+SWEEP_HALF_WIDTH = 3
+SWEEP_STEP_DELAY = 0.04
+
+# Brightness: button Y cycles BRIGHTNESS_LEVELS. Between NIGHT_START and
+# NIGHT_END (whole hours; the window may wrap midnight) it is multiplied by
+# NIGHT_DIM; set NIGHT_DIM = 0 to switch the panel off at night.
+BRIGHTNESS_LEVELS = (0.02, 0.05, 0.1)
+brightness = 0.05
+NIGHT_START = 22
+NIGHT_END = 7
+NIGHT_DIM = 0.4
+
 unicornhatmini = UnicornHATMini()
-unicornhatmini.set_brightness(0.05)
 
 red = 0
 green = 0
@@ -136,7 +151,7 @@ numbers = {
 button_a = Button(5)
 button_b = Button(6)
 button_x = Button(16)
-#button_y = Button(24)
+button_y = Button(24)
 
 
 def enable_show_time(button):
@@ -165,10 +180,24 @@ def cycle_color_mode(button):
     color_mode = modes[(modes.index(color_mode) + 1) % len(modes)]
 
 
+def cycle_brightness(button):
+    # Step through BRIGHTNESS_LEVELS; the main loop applies it on its next tick.
+    global brightness
+    levels = BRIGHTNESS_LEVELS
+    brightness = levels[(levels.index(brightness) + 1) % len(levels)]
+
+
+def is_night(now):
+    if NIGHT_START > NIGHT_END:  # window wraps midnight, e.g. 22 -> 7
+        return now.hour >= NIGHT_START or now.hour < NIGHT_END
+    return NIGHT_START <= now.hour < NIGHT_END
+
+
 button_a.when_pressed = enable_show_date
 button_a.when_released = enable_show_time
 button_b.when_pressed = change_color
 button_x.when_pressed = cycle_color_mode
+button_y.when_pressed = cycle_brightness
 
 
 def pixel_color(x, y):
@@ -235,13 +264,32 @@ def draw(now):
         show(now, "%H%M", ":" if now.microsecond < 500_000 else None)
 
 
-def fade_minute(old_now):
-    # Blocks for ~2 x FADE_STEPS x FADE_STEP_DELAY; buttons still update state.
+def hour_sweep():
+    # Band is centred on the diagonal x + y == step; hue follows the diagonal,
+    # value falls off towards the band edges.
+    span = WIDTH + HEIGHT
+    for step in range(-SWEEP_HALF_WIDTH, span + SWEEP_HALF_WIDTH):
+        unicornhatmini.clear()
+        for x in range(WIDTH):
+            for y in range(HEIGHT):
+                d = abs(x + y - step)
+                if d < SWEEP_HALF_WIDTH:
+                    r, g, b = colorsys.hsv_to_rgb((x + y) / span, 1.0, 1 - d / SWEEP_HALF_WIDTH)
+                    unicornhatmini.set_pixel(x, y, int(r * 255), int(g * 255), int(b * 255))
+        unicornhatmini.show()
+        time.sleep(SWEEP_STEP_DELAY)
+
+
+def fade_minute(old_now, sweep):
+    # Blocks for ~2 x FADE_STEPS x FADE_STEP_DELAY (plus the sweep); buttons
+    # still update state.
     global fade
     for i in range(FADE_STEPS - 1, -1, -1):
         fade = i / FADE_STEPS
         draw(old_now)
         time.sleep(FADE_STEP_DELAY)
+    if sweep:
+        hour_sweep()
     change_color()
     for i in range(1, FADE_STEPS + 1):
         fade = i / FADE_STEPS
@@ -251,10 +299,11 @@ def fade_minute(old_now):
 
 while True:
     now = datetime.datetime.now()
+    unicornhatmini.set_brightness(brightness * (NIGHT_DIM if is_night(now) else 1))
     if previousNow is None:
         change_color()
     elif now.minute != previousNow.minute:
-        fade_minute(previousNow)
+        fade_minute(previousNow, now.hour != previousNow.hour and not is_night(now))
         now = datetime.datetime.now()
 
     # Evolve the per-pixel palette every tick while in 'float' mode, or scroll

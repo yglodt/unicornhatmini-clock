@@ -9,6 +9,9 @@ Digital clock based on a Raspberry Pi and a Unicorn HAT Mini
 * Can show the date by pressing the top-right button
 * Can force color change by pressing the top-left button
 * Color modes `solid`, `sparkle`, `float` and `rainbow`: button X cycles them at runtime
+* Button Y cycles the brightness
+* Dims automatically at night (22:00 to 07:00)
+* Rainbow sweep animation on every full hour
 
 ## Running
 
